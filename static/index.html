@@ -83,6 +83,8 @@
   nav.tabs a.active { color: var(--text); border-bottom-color: var(--accent); }
   nav.tabs a:hover { color: var(--text); }
   .tab { display: none; } .tab.active { display: block; }
+  select.srcpick { max-width: 100%; padding: 2px 4px; border-radius: 5px; border: 1px solid var(--border);
+    background: var(--panel-2); color: var(--text); }
   .note { font-size: 12.5px; color: var(--muted); margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
   .sitenav { display: flex; gap: 4px; font-size: 12.5px; }
   .sitenav a { color: var(--muted); text-decoration: none; padding: 3px 9px; border-radius: 6px; border: 1px solid transparent; }
@@ -243,7 +245,37 @@ function renderSources(d) {
     }).join("");
 }
 
+function magewellSourcePicker(d, v, cur) {
+  // what the decoder itself can see, plus every live non-router source we know of
+  const names = new Set(((v.extra || {})["get-ndi-sources"]?.sources || []).map(x => x["ndi-name"]));
+  d.sources.filter(s => s.live && !s.router).forEach(s => names.add(s.name));
+  if (cur) names.add(cur);
+  const live = new Set(d.sources.filter(s => s.live).map(s => s.name));
+  const opts = [...names].sort().map(nm => `<option value="${esc(nm)}"${nm === cur ? " selected" : ""}>${esc(nm)}${live.has(nm) ? "" : " (offline)"}</option>`).join("");
+  return `<select class="srcpick mono" data-dev="${esc(v.name)}"${pendingSource[v.name] ? " disabled" : ""}>${cur ? "" : `<option value="" selected>—</option>`}${opts}</select>` +
+    (pendingSource[v.name] ? ` <span class="muted small">switching…</span>` : "") +
+    (sourceError[v.name] ? `<div class="small" style="color:var(--crit)">${esc(sourceError[v.name])}</div>` : "");
+}
+
+const pendingSource = {}, sourceError = {};
+document.addEventListener("change", async e => {
+  const sel = e.target.closest("select.srcpick");
+  if (!sel || !sel.value) return;
+  const dev = sel.dataset.dev;
+  pendingSource[dev] = true; delete sourceError[dev]; sel.blur();
+  try {
+    const r = await fetch("/api/magewell/source", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({device: dev, name: sel.value})});
+    const j = await r.json();
+    if (!j.ok) sourceError[dev] = j.error || "switch failed";
+  } catch (err) { sourceError[dev] = "dashboard not answering"; }
+  delete pendingSource[dev];
+  tick();
+});
+
 function renderDevices(d) {
+  // don't rebuild the cards under an open dropdown
+  if (document.activeElement && document.activeElement.matches("#devcards select")) return;
   $("devcards").innerHTML = d.devices.map(v => {
     const a = v.about || {}; const lvl = !v.online ? (v.needs_login ? "" : "crit") : devAlertLevel(d, v.name);
     const web = v.kind === "birddog" ? `http://${v.host}/` : `http://${v.host}/`;
@@ -269,7 +301,7 @@ function renderDevices(d) {
       rows = [["Address", `<span class="mono">${esc(v.host)}</span> ${chip(eth.state || "")}`],
         ["Model", esc(`Magewell Pro Convert ${dv.model || ""}`)],
         ["Firmware", esc(dv["fw-version"]) + (dv["up-to-date"] === false ? " " + chip("update available", "info") : "")],
-        ["Source", `<span class="mono">${esc(n.name || "—")}</span>`],
+        ["Source", magewellSourcePicker(d, v, n.name)],
         ["Receiving", v.no_video ? chip("no video", "warn") : esc(`${n["video-width"]}x${n["video-height"]} ${n["video-scan"]} ${n["video-field-rate"]} · ${sig.codec || ""} ${sig.sampling || ""} ${sig["color-format"] || ""}`)],
         ["Audio", esc(n["audio-num-channels"] ? `${n["audio-num-channels"]} ch @ ${n["audio-sample-rate"] / 1000} kHz` : "none")],
         ["Dropped frames", esc(`${(n["video-drop-frames"] || 0) + (n["audio-drop-frames"] || 0)} total, ${v.drops_recent || 0} in 5 min`)],

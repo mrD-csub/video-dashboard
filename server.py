@@ -477,6 +477,31 @@ def make_handler():
                 return
             super().do_GET()
 
+        def do_POST(self):
+            if self.path.split("?")[0] != "/api/magewell/source":
+                return self.send_error(404)
+            try:
+                # JSON-only, so a cross-site form can't post here without a CORS preflight we never answer
+                if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                    raise ValueError("expected application/json")
+                req = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                p = pollers.get(req.get("device"))
+                name = (req.get("name") or "").strip()
+                if not isinstance(p, devices.Magewell) or not name:
+                    raise ValueError("need a Magewell device and a source name")
+                old = (p.state.get("summary") or {}).get("ndi", {}).get("name")
+                p.set_source(name)
+                log_event("info", p.name, f"source changed {old or '—'} → {name} (from the dashboard)", kind="change")
+                code, out = 200, {"ok": True}
+            except Exception as e:
+                code, out = 400, {"ok": False, "error": str(e)}
+            body = json.dumps(out).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
     return Handler
 
 

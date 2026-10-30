@@ -144,6 +144,7 @@ class Magewell(Poller):
         self.logged_in = False
         self.refused_at = None  # secrets.json mtime when the device last refused our login
         self.drops = deque()  # (t, dropped frames) for the last 5 min
+        self.api = threading.Lock()  # the poll thread and set_source share one session
 
     def call(self, method, **params):
         q = "&".join(f"{k}={urllib.request.quote(str(v))}" for k, v in params.items())
@@ -168,7 +169,27 @@ class Magewell(Poller):
         self.state.pop("needs_login", None)
         self.logged_in = True
 
+    def set_source(self, name):
+        """Tune the decoder to an NDI source by name."""
+        with self.api:
+            for attempt in (1, 2):
+                if not self.logged_in:
+                    self.login()
+                j = self.call("set-channel", **{"ndi-name": "true", "name": name})  # without ndi-name=true: status 7
+                if j.get("status") == 0:
+                    break
+                self.logged_in = False
+                if attempt == 2:
+                    raise RuntimeError(f"set-channel status {j.get('status')}")
+            self.state.setdefault("summary", {}).setdefault("ndi", {})["name"] = name
+            self.state["connected_to"] = name
+        self.publish()
+
     def poll(self, now):
+        with self.api:
+            self._poll(now)
+
+    def _poll(self, now):
         for attempt in (1, 2):
             if not self.logged_in:
                 self.login()
