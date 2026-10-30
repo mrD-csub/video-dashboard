@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video NDI</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --panel-2: #f0f1f4; --border: #dfe2e7;
+    --text: #1b1f24; --muted: #667080; --faint: #9aa3b0;
+    --ok: #1a8f4c; --ok-bg: #e3f4ea; --warn: #b26a00; --warn-bg: #fdf1dc;
+    --crit: #c62828; --crit-bg: #fbe4e4; --info: #2f6bd8; --info-bg: #e5eefc;
+    --accent: #2f6bd8; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0e1116; --panel: #161b22; --panel-2: #1c222b; --border: #2a313c;
+      --text: #e3e7ed; --muted: #8b95a5; --faint: #5c6675;
+      --ok: #3fb96f; --ok-bg: #12301f; --warn: #e3a43a; --warn-bg: #352812;
+      --crit: #f05d5d; --crit-bg: #3a1618; --info: #6ea2ff; --info-bg: #15243d; --accent: #6ea2ff;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e1116; --panel: #161b22; --panel-2: #1c222b; --border: #2a313c;
+    --text: #e3e7ed; --muted: #8b95a5; --faint: #5c6675;
+    --ok: #3fb96f; --ok-bg: #12301f; --warn: #e3a43a; --warn-bg: #352812;
+    --crit: #f05d5d; --crit-bg: #3a1618; --info: #6ea2ff; --info-bg: #15243d; --accent: #6ea2ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 12px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  h2 { font-size: 13px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 600; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--border); font-size: 13px; white-space: nowrap; }
+  .pill b { font-variant-numeric: tabular-nums; }
+  .spacer { flex: 1; }
+  .updated { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; background: var(--faint); }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.crit { background: var(--crit); }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .muted { color: var(--muted); } .small { font-size: 12px; }
+  section { margin-bottom: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; min-width: 0; }
+  .card.down { border-color: var(--crit); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+  @media (max-width: 440px) { .grid { grid-template-columns: 1fr; } }
+  .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .card-head .name { font-weight: 650; font-size: 15px; }
+  .card-head a { color: var(--accent); text-decoration: none; font-size: 12px; margin-left: auto; }
+  .card-head a:hover { text-decoration: underline; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; font-size: 13px; margin: 0; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11.5px; text-transform: uppercase;
+    letter-spacing: .4px; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+  td { padding: 5px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  tr.off td { opacity: .55; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip { font-size: 11px; padding: 1px 7px; border-radius: 4px; white-space: nowrap; background: var(--panel-2); color: var(--muted); }
+  .chip.ok { background: var(--ok-bg); color: var(--ok); } .chip.warn { background: var(--warn-bg); color: var(--warn); }
+  .chip.crit { background: var(--crit-bg); color: var(--crit); } .chip.info { background: var(--info-bg); color: var(--info); }
+  .alerts { display: flex; flex-direction: column; gap: 6px; }
+  .alert { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; border-radius: 8px; font-size: 13px; }
+  .alert.crit { background: var(--crit-bg); } .alert.warn { background: var(--warn-bg); } .alert.info { background: var(--info-bg); }
+  .alert .scope { font-weight: 600; white-space: nowrap; } .alert .since { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  @media (max-width: 600px) { .alert { flex-wrap: wrap; } .alert .since { margin-left: 0; } }
+  .allgood { padding: 10px 14px; border-radius: 8px; background: var(--ok-bg); color: var(--ok); font-weight: 600; }
+  .scroll-x { overflow-x: auto; }
+  .events { max-height: 480px; overflow-y: auto; }
+  .events td { font-size: 12.5px; }
+  .t { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .empty { color: var(--muted); font-size: 13px; padding: 4px 0; }
+  .themebtn { background: var(--panel); border: 1px solid var(--border); color: var(--text); border-radius: 6px;
+    padding: 3px 9px; cursor: pointer; font-size: 12px; }
+  nav.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 16px; overflow-x: auto; }
+  nav.tabs a { padding: 8px 14px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 13.5px;
+    border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }
+  nav.tabs a.active { color: var(--text); border-bottom-color: var(--accent); }
+  nav.tabs a:hover { color: var(--text); }
+  .tab { display: none; } .tab.active { display: block; }
+  .note { font-size: 12.5px; color: var(--muted); margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .sitenav { display: flex; gap: 4px; font-size: 12.5px; }
+  .sitenav a { color: var(--muted); text-decoration: none; padding: 3px 9px; border-radius: 6px; border: 1px solid transparent; }
+  .sitenav a.here { color: var(--text); border-color: var(--border); background: var(--panel); font-weight: 600; }
+  .sitenav a:hover { color: var(--text); }
+  /* signal flow */
+  .flow { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 800px) { .flow { grid-template-columns: 1fr; } }
+  .flowcol h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .fitem { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border);
+    border-radius: 8px; background: var(--panel); margin-bottom: 8px; }
+  .fitem .dot { margin-top: 5px; }
+  .fitem .ttl { font-weight: 650; }
+  .fitem .ndi { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+  .arrow { color: var(--faint); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Video / NDI <span class="muted" id="vlanlbl" style="font-weight:500"></span></h1>
+    <nav class="sitenav" aria-label="Show control">
+      <a id="audiolink" href="#">Audio (AES67)</a>
+      <a class="here" href="/">Video (NDI)</a>
+    </nav>
+    <div class="pills" id="pills"></div>
+    <div class="spacer"></div>
+    <span class="updated" id="updated">connecting…</span>
+    <button class="themebtn" id="themebtn" title="Theme">◐</button>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <a href="#overview" data-tab="overview" class="active">Overview</a>
+    <a href="#sources" data-tab="sources">NDI Sources <span class="chip" id="srccount"></span></a>
+    <a href="#devices" data-tab="devices">Devices</a>
+    <a href="#network" data-tab="network">Network</a>
+    <a href="#events" data-tab="events">Events</a>
+  </nav>
+
+  <div class="tab active" id="tab-overview">
+    <section><h2>Alerts</h2><div class="alerts" id="alerts"></div></section>
+    <section><h2>Signal flow</h2><div class="flow" id="flow"></div></section>
+  </div>
+
+  <div class="tab" id="tab-sources">
+    <section class="card scroll-x"><table id="srctable"></table>
+      <div class="note">Live = advertised over mDNS on this VLAN, or its NDI port answers. Devices' own source lists go stale, so a
+        name that appears only there, at an address that doesn't answer, is shown greyed out.</div></section>
+  </div>
+
+  <div class="tab" id="tab-devices"><div class="grid" id="devcards"></div></div>
+
+  <div class="tab" id="tab-network">
+    <section class="card scroll-x"><h2>Hosts on the VLAN</h2><table id="hosttable"></table>
+      <div class="note" id="hostnote"></div></section>
+    <section><h2>Switches</h2><div class="grid" id="swcards"></div></section>
+  </div>
+
+  <div class="tab" id="tab-events">
+    <section class="card"><div class="events"><table id="evtable"></table></div></section>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ago = t => { if (!t) return "—"; const s = Math.max(0, Date.now()/1000 - t);
+  return s < 60 ? `${Math.round(s)} s ago` : s < 3600 ? `${Math.round(s/60)} min ago` : s < 86400 ? `${(s/3600).toFixed(1)} h ago` : `${Math.round(s/86400)} d ago`; };
+const clock = t => new Date(t*1000).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit", second:"2-digit"});
+const chip = (txt, cls="") => `<span class="chip ${cls}">${esc(txt)}</span>`;
+const kv = rows => `<dl class="kv">${rows.filter(r => r && r[1] !== undefined && r[1] !== null && r[1] !== "").map(([k,v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
+const ENUM = s => String(s ?? "").replace(/^(NDI|Video)?/, "").replace(/(SS|Mode|Dis|En)$/, "") || s;
+
+// theme
+(function(){ let t = null; try { t = localStorage.getItem("theme"); } catch(e) {}
+  if (t) document.documentElement.dataset.theme = t;
+  $("themebtn").onclick = () => { const cur = document.documentElement.dataset.theme ||
+      (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    const n = cur === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = n;
+    try { localStorage.setItem("theme", n); } catch(e) {} }; })();
+
+// tabs
+function showTab(name) {
+  document.querySelectorAll("nav.tabs a").forEach(a => a.classList.toggle("active", a.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + name));
+}
+$("tabs").onclick = e => { const a = e.target.closest("a"); if (!a) return; e.preventDefault(); showTab(a.dataset.tab); history.replaceState(null, "", "#" + a.dataset.tab); };
+const fromHash = () => { if (location.hash && $("tab-" + location.hash.slice(1))) showTab(location.hash.slice(1)); };
+fromHash(); addEventListener("hashchange", fromHash);
+
+function renderAlerts(d) {
+  $("alerts").innerHTML = d.alerts.length ? d.alerts.map(a =>
+    `<div class="alert ${a.level}"><span class="dot ${a.level === "info" ? "" : a.level}"></span><span class="scope">${esc(a.scope)}</span>
+     <span>${esc(a.msg)}</span><span class="since">${ago(a.since)}</span></div>`).join("")
+    : `<div class="allgood">All video devices and sources look healthy</div>`;
+}
+
+function devAlertLevel(d, name) {
+  const lv = d.alerts.filter(a => a.scope === name).map(a => a.level);
+  return lv.includes("crit") ? "crit" : lv.includes("warn") ? "warn" : "ok";
+}
+
+function renderFlow(d) {
+  const srcByName = Object.fromEntries(d.sources.map(s => [s.name, s]));
+  const enc = d.devices.filter(v => v.encode);
+  const dec = d.devices.filter(v => v.decode || v.kind === "magewell");
+  const encodersHtml = enc.map(v => {
+    const s = srcByName[v.ndi_name]; const lvl = !v.online ? "crit" : devAlertLevel(d, v.name);
+    return `<div class="fitem"><span class="dot ${lvl}"></span><div><div class="ttl">${esc(v.name)} <span class="muted small">${esc(v.about?.FirmwareVersion?.replace("BirdDog ", "") || "")}</span></div>
+      <div class="ndi"><span class="arrow">→</span> ${esc(v.ndi_name || "")}</div>
+      <div class="chips" style="margin-top:4px">${chip(v.encode.VideoSampleRate ? v.encode.VideoSampleRate.replace(/(\d)(\d)(\d)/, "$1:$2:$3") : "")}${chip((v.encode.BandwidthSelect || "") + " Mbps")}
+        ${chip((v.transport?.txpm || "").toUpperCase())}${!v.sending ? chip("not sending", "warn") : s && s.mdns ? chip("mDNS", "ok") : chip("not on mDNS", "info")}</div></div></div>`;
+  }).join("") || `<div class="empty">No encoders found</div>`;
+  const others = d.sources.filter(s => s.live && !enc.some(v => v.ndi_name === s.name) && !s.router);
+  const otherHtml = others.length ? `<h3 style="margin-top:14px">Other live sources</h3>` + others.map(s =>
+    `<div class="fitem"><span class="dot ok"></span><div><div class="ndi">${esc(s.name)}</div><div class="muted small">${esc(s.ip || "")}${s.private_group ? " · private NDI group" : ""}</div></div></div>`).join("") : "";
+  const decodersHtml = dec.map(v => {
+    const lvl = !v.online ? (v.needs_login ? "" : "crit") : devAlertLevel(d, v.name);
+    let body;
+    if (v.kind === "magewell") {
+      const n = (v.summary || {}).ndi || {}; const src = srcByName[v.connected_to];
+      body = !v.online ? `<div class="muted small">${esc(v.error || "")}</div>` :
+        `<div class="ndi"><span class="arrow">←</span> ${esc(v.connected_to || "nothing selected")} ${src && src.live ? chip("live", "ok") : chip("not on network", "warn")}</div>
+        <div class="chips" style="margin-top:4px">${v.no_video ? chip("no video", "warn") : chip(`${n["video-width"]}x${n["video-height"]}${n["video-scan"] === "progressive" ? "p" : "i"}${n["video-field-rate"]}`, "ok")}
+        ${chip("HDMI " + ((v.summary.device || {})["output-state"] || "?"), (v.summary.device || {})["output-state"] === "connected" ? "" : "warn")}
+        ${v.drops_recent ? chip(v.drops_recent + " dropped", "warn") : ""}</div>`;
+    } else {
+      const st = v.decode_status || {}; const src = srcByName[v.connected_to];
+      body = `<div class="ndi"><span class="arrow">←</span> ${esc(v.connected_to || "nothing selected")} ${src && src.live ? chip("live", "ok") : chip("not on network", "warn")}</div>
+        <div class="chips" style="margin-top:4px">${v.no_video ? chip("no video", "warn") : chip(`${st.vid_res} @ ${st.vid_fr}`, "ok")}
+        ${chip("out " + (v.decode?.VidOutSize || ""))}${chip("screensaver " + ENUM(v.decode?.ScreenSaverMode))}</div>`;
+    }
+    return `<div class="fitem"><span class="dot ${lvl}"></span><div><div class="ttl">${esc(v.name)} <span class="muted small">${esc(v.kind === "magewell" ? "Magewell Pro Convert" : (v.about?.HardwareVersion || ""))}</span></div>${body}</div></div>`;
+  }).join("") || `<div class="empty">No decoders found</div>`;
+  $("flow").innerHTML = `<div class="flowcol"><h3>Encoders (into NDI)</h3>${encodersHtml}${otherHtml}</div>
+    <div class="flowcol"><h3>Decoders (NDI out to HDMI)</h3>${decodersHtml}</div>`;
+}
+
+function magewellLine(v) {
+  const s = v.summary || {}; const dev = s.device || s["device-info"] || {};
+  const bits = [dev.name, dev.model || dev["product-name"], dev["firmware-version"] || dev.firmware].filter(Boolean);
+  return bits.join(" · ") || "logged in";
+}
+
+function renderSources(d) {
+  const live = d.sources.filter(s => s.live).length;
+  $("srccount").textContent = live;
+  $("srctable").innerHTML = `<tr><th></th><th>Source</th><th>Address</th><th>Found by</th><th>NDI group</th><th>First seen</th></tr>` +
+    d.sources.map(s => {
+      const by = [s.mdns ? chip("mDNS", "ok") : ""].concat(s.listed_by.map(x =>
+        chip(x.device + (x.in_vlan ? "" : " (other VLAN)"), x.answers ? "" : "warn"))).join(" ");
+      const addr = s.mdns ? `${s.mdns.ip}:${s.mdns.port}` : (s.listed_by[0]?.addr || "");
+      return `<tr class="${s.live ? "" : "off"}"><td><span class="dot ${s.live ? "ok" : ""}"></span></td>
+        <td><b>${esc(s.machine)}</b> <span class="mono">(${esc(s.stream)})</span>${s.router ? " " + chip("NDI router", "info") : ""}${s.gone ? ` <span class="muted small">gone ${ago(s.gone)}</span>` : ""}</td>
+        <td class="mono">${esc(addr)}</td><td><div class="chips">${by}</div></td>
+        <td class="small">${s.mdns ? (s.private_group ? chip("private", "info") : esc(s.mdns.groups)) : "—"}</td>
+        <td class="t">${s.first_seen ? ago(s.first_seen) : "—"}</td></tr>`;
+    }).join("");
+}
+
+function renderDevices(d) {
+  $("devcards").innerHTML = d.devices.map(v => {
+    const a = v.about || {}; const lvl = !v.online ? (v.needs_login ? "" : "crit") : devAlertLevel(d, v.name);
+    const web = v.kind === "birddog" ? `http://${v.host}/` : `http://${v.host}/`;
+    let rows = [["Address", `<span class="mono">${esc(v.host)}</span> ${a.NetworkConfigMethod ? chip(a.NetworkConfigMethod.toUpperCase(), a.NetworkConfigMethod === "dhcp" ? "info" : "") : ""}`],
+      ["Model", esc(a.HardwareVersion || (v.kind === "magewell" ? "Magewell Pro Convert" : a.FirmwareVersion?.replace(/ [\d.]+$/, "")))],
+      ["Firmware", esc(a.FirmwareVersion)], ["Mode", esc(v.mode)], ["Status", esc(a.Status)]];
+    if (v.encode) rows.push(["Stream", `<span class="mono">${esc(v.ndi_name)}</span>`],
+      ["Format", esc([v.encode.VideoFormat, v.encode.VideoCSC, v.encode.VideoSampleRate].join(" · "))],
+      ["Bandwidth", esc(`${ENUM(v.encode.BandwidthMode)} ${v.encode.BandwidthSelect} Mbps`)],
+      ["Transport", esc((v.transport?.txpm || "") + (v.transport?.txpm === "Multicast" ? ` ${v.transport.txnetprefix}` : ""))],
+      ["NDI audio", esc(ENUM(v.encode.NDIAudio))], ["Tally", esc(ENUM(v.encode.TallyMode))], ["Screensaver", esc(ENUM(v.encode.ScreenSaverMode))]);
+    if (v.decode) { const st = v.decode_status || {};
+      rows.push(["Source", `<span class="mono">${esc(v.connected_to || "—")}</span>`],
+        ["Receiving", v.no_video ? chip("no video", "warn") : esc(`${st.vid_res} @ ${st.vid_fr}`)],
+        ["Output", esc(`${v.decode.VidOutSize} (${ENUM(v.decode.VidOutMode)}) · audio ${v.decode.AudioOutput}`)],
+        ["Screensaver", esc(ENUM(v.decode.ScreenSaverMode))]); }
+    if (v.dis_server && v.dis_server.NDIDisServ) rows.push(["Discovery server", esc(/En$/.test(v.dis_server.NDIDisServ) ? v.dis_server.NDIDisServIP : "off")]);
+    if (v.kind === "magewell" && v.online) {
+      const s = v.summary || {}, dv = s.device || {}, n = s.ndi || {}, eth = s.ethernet || {};
+      const sig = ((v.extra || {})["get-signal-info"] || {})["video-info"] || {};
+      const nc = (v.extra || {})["get-ndi-config"] || {};
+      const up = dv["up-time"] ? `${Math.floor(dv["up-time"] / 86400)} d ${Math.floor(dv["up-time"] % 86400 / 3600)} h` : "";
+      rows = [["Address", `<span class="mono">${esc(v.host)}</span> ${chip(eth.state || "")}`],
+        ["Model", esc(`Magewell Pro Convert ${dv.model || ""}`)],
+        ["Firmware", esc(dv["fw-version"]) + (dv["up-to-date"] === false ? " " + chip("update available", "info") : "")],
+        ["Source", `<span class="mono">${esc(n.name || "—")}</span>`],
+        ["Receiving", v.no_video ? chip("no video", "warn") : esc(`${n["video-width"]}x${n["video-height"]} ${n["video-scan"]} ${n["video-field-rate"]} · ${sig.codec || ""} ${sig.sampling || ""} ${sig["color-format"] || ""}`)],
+        ["Audio", esc(n["audio-num-channels"] ? `${n["audio-num-channels"]} ch @ ${n["audio-sample-rate"] / 1000} kHz` : "none")],
+        ["Dropped frames", esc(`${(n["video-drop-frames"] || 0) + (n["audio-drop-frames"] || 0)} total, ${v.drops_recent || 0} in 5 min`)],
+        ["Video jitter", esc(n["video-jitter"])],
+        ["HDMI output", esc(dv["output-state"])],
+        ["Transport", esc(["rudp", "tcp", "udp", "mcast"].filter(t => nc["enable-" + t]).map(t => t.toUpperCase()).join(", ") || "default")],
+        ["NDI group", esc(nc["group-name"])],
+        ["Tally", esc(n["tally-program"] ? "program" : n["tally-preview"] ? "preview" : "off")],
+        ["Health", esc(`${(dv["core-temp"] || 0).toFixed(0)} °C · CPU ${(dv["cpu-usage"] || 0).toFixed(0)}% · up ${up}`)]];
+    }
+    if (!v.online) rows.push(["Error", `<span style="color:var(--${v.needs_login ? "muted" : "crit"})">${esc(v.error)}</span>`]);
+    const list = Object.entries(v.list || {}).filter(([n]) => n !== "None");
+    const listHtml = list.length ? `<div class="note"><b>Sources it can see</b><br>${list.map(([n, a]) => `<span class="mono">${esc(n)}</span> <span class="muted small">${esc(a)}</span>`).join("<br>")}</div>` : "";
+    return `<div class="card ${v.online || v.needs_login ? "" : "down"}"><div class="card-head"><span class="dot ${lvl}"></span><span class="name">${esc(v.name)}</span>
+      ${chip(v.source === "mDNS" ? "found by mDNS" : "configured")}<a href="${web}" target="_blank" rel="noopener">web UI ↗</a></div>${kv(rows)}${listHtml}</div>`;
+  }).join("") || `<div class="empty">No devices yet</div>`;
+}
+
+function renderNetwork(d) {
+  $("hosttable").innerHTML = `<tr><th>IP</th><th>Name</th><th>MAC</th><th>Switch port</th><th>Link</th><th>Rx / Tx Mb/s</th><th>Errors (5 min)</th><th>PoE</th></tr>` +
+    d.hosts.map(h => {
+      const p = h.ports[0];
+      const errs = p ? (p.crc_recent || 0) + (p.errors_recent || 0) : null;
+      return `<tr><td class="mono">${esc(h.ip)}</td><td>${esc(h.label || h.names[0] || "")}${h.label && h.names[0] && h.names[0] !== h.label ? ` <span class="muted small">${esc(h.names[0])}</span>` : ""}</td>
+        <td class="mono small">${esc(h.mac || "")}</td>
+        <td>${p ? `${esc(p.switch)} <b>${p.port}</b> <span class="muted small">${esc(p.desc || "")}</span>` : `<span class="muted">—</span>`}</td>
+        <td>${p ? (p.speed === "100M" && h.kind ? chip(p.speed, "warn") : chip(p.speed || "down", p.up ? "ok" : "crit")) : ""}</td>
+        <td class="mono small">${p ? `${(p.rx_mbps ?? 0).toFixed(1)} / ${(p.tx_mbps ?? 0).toFixed(1)}` : ""}</td>
+        <td>${p ? (errs ? chip(errs, "warn") : `<span class="muted">0</span>`) : ""}</td>
+        <td class="small">${p && p.poe && p.poe.watts ? p.poe.watts.toFixed(1) + " W" : ""}</td></tr>`;
+    }).join("");
+  $("hostnote").innerHTML = d.audio_dashboard ? `Switch data comes from the <a href="${esc(d.audio_dashboard)}/#switches" style="color:var(--accent)">AES67 dashboard</a>` +
+    (d.switch_data_age != null ? `, updated ${ago(Date.now()/1000 - d.switch_data_age)}.` : ", which isn't answering.") +
+    ` Hosts are found by ARP and mDNS on ${esc(d.subnet)}.` : "";
+  $("swcards").innerHTML = (d.switches || []).map(sw => {
+    const q = (sw.igmp || {}).querier || {};
+    const ports = sw.ports.map(p => `<tr class="${p.up ? "" : "off"}"><td><b>${p.id}</b></td><td>${esc(p.desc || (p.lldp && p.lldp.name) || "")}</td>
+      <td>${p.up ? chip(p.speed, "ok") : chip("down")}</td><td class="mono small">${p.rx_mbps.toFixed(1)} / ${p.tx_mbps.toFixed(1)}</td>
+      <td>${(p.crc_recent || p.errors_recent) ? chip((p.crc_recent || 0) + (p.errors_recent || 0), "warn") : '<span class="muted">0</span>'}</td>
+      <td class="small muted" title="${esc(p.vlans.join(", "))}">${p.vlans.length > 1 ? `trunk (${p.vlans.length})` : "access"}</td></tr>`).join("");
+    return `<div class="card ${sw.online ? "" : "down"}"><div class="card-head"><span class="dot ${sw.online ? "ok" : "crit"}"></span><span class="name">${esc(sw.name)}</span></div>
+      ${kv([["IGMP snooping", sw.igmp_snooping ? chip("on", "ok") : chip("off", "warn")],
+            ["Querier", esc(q["Operational State"] ? `${q["Operational State"]} (configured ${q["Querier VLAN Address"] || "—"})` : "—")],
+            ["Last querier", esc(q["Last Querier Address"])], ["Multicast groups", String(sw.mcast.length)]])}
+      <div class="scroll-x" style="margin-top:10px"><table><tr><th>Port</th><th>Description</th><th>Link</th><th>Rx / Tx</th><th>Err</th><th>VLANs</th></tr>${ports}</table></div></div>`;
+  }).join("") || `<div class="empty">No switch data</div>`;
+}
+
+function renderEvents(d) {
+  $("evtable").innerHTML = `<tr><th>Time</th><th></th><th>Scope</th><th>Event</th></tr>` + (d.events.map(e =>
+    `<tr><td class="t">${clock(e.t)}</td><td><span class="dot ${e.level === "info" ? "" : e.level}"></span></td><td><b>${esc(e.scope)}</b></td><td>${esc(e.msg)}</td></tr>`).join("")
+    || `<tr><td colspan="4" class="empty">No events yet</td></tr>`);
+}
+
+function renderPills(d) {
+  const crit = d.alerts.filter(a => a.level === "crit").length, warn = d.alerts.filter(a => a.level === "warn").length;
+  const online = d.devices.filter(v => v.online).length;
+  $("pills").innerHTML = [
+    `<span class="pill"><span class="dot ${crit ? "crit" : warn ? "warn" : "ok"}"></span>${crit ? `<b>${crit}</b> critical` : warn ? `<b>${warn}</b> warnings` : "OK"}</span>`,
+    `<span class="pill">Sources <b>${d.sources.filter(s => s.live).length}</b></span>`,
+    `<span class="pill">Devices <b>${online}/${d.devices.length}</b></span>`,
+    `<span class="pill">Hosts <b>${d.hosts.length}</b></span>`].join("");
+}
+
+let lastOk = 0;
+async function tick() {
+  try {
+    const r = await fetch("/api/video", {cache: "no-store"}); const d = await r.json();
+    if (!d.generated) { $("updated").textContent = "starting…"; return; }
+    lastOk = Date.now();
+    $("vlanlbl").textContent = `· VLAN ${d.vlan} · ${d.subnet}`;
+    if (d.audio_dashboard) $("audiolink").href = d.audio_dashboard;
+    renderPills(d); renderAlerts(d); renderFlow(d); renderSources(d); renderDevices(d); renderNetwork(d); renderEvents(d);
+    $("updated").textContent = "updated " + new Date(d.generated * 1000).toLocaleTimeString();
+  } catch (e) {
+    $("updated").textContent = `dashboard not answering (${Math.round((Date.now() - lastOk)/1000)} s)`;
+  }
+}
+tick(); setInterval(tick, 2000);
+</script>
+</body>
+</html>

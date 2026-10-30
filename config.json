@@ -1,0 +1,19 @@
+{
+  "listen": "0.0.0.0",
+  "port": 8091,
+  "vlan": 10,
+  "vlan_name": "Video / NDI",
+  "iface_ip": "192.168.1.104",
+  "iface": "vlan1",
+  "subnet": "192.168.1.0/24",
+  "audio_dashboard": "http://192.168.2.190:8090",
+  "devices": [
+    {"name": "Pro Convert", "host": "192.168.1.163", "kind": "magewell"}
+  ],
+  "labels": {
+    "birddog-0fba4": "Booth PLAY Pro",
+    "192.168.1.1": "Booth-MIDI (BomeBox, VLAN gateway)",
+    "192.168.1.104": "DT-100C-Booth (this Mac)"
+  },
+  "consistent_groups": [["booth-wallplate", "lectern-wallplate"]]
+}
