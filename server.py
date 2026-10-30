@@ -479,7 +479,7 @@ def make_handler():
             super().do_GET()
 
         def do_POST(self):
-            if self.path.split("?")[0] != "/api/magewell/source":
+            if self.path.split("?")[0] != "/api/source":
                 return self.send_error(404)
             try:
                 # JSON-only, so a cross-site form can't post here without a CORS preflight we never answer
@@ -488,9 +488,9 @@ def make_handler():
                 req = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
                 p = pollers.get(req.get("device"))
                 name = (req.get("name") or "").strip()
-                if not isinstance(p, devices.Magewell) or not name:
-                    raise ValueError("need a Magewell device and a source name")
-                old = (p.state.get("summary") or {}).get("ndi", {}).get("name")
+                if not p or not name or not (isinstance(p, devices.Magewell) or p.state.get("decode") is not None):
+                    raise ValueError("need a decoder and a source name")
+                old = p.state.get("connected_to") or (p.state.get("summary") or {}).get("ndi", {}).get("name")
                 p.set_source(name)
                 log_event("info", p.name, f"source changed {old or '—'} → {name} (from the dashboard)", kind="change")
                 code, out = 200, {"ok": True}

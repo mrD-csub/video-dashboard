@@ -126,6 +126,15 @@ class BirdDog(Poller):
             s["audio"] = get_json(b + "/analogaudiosetup") or {}
             self.last_slow = now
 
+    def set_source(self, name):
+        """Point a decoder at an NDI source by name."""
+        req = urllib.request.Request(self.base() + "/connectTo", data=json.dumps({"sourceName": name}).encode(),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=4) as f:
+            f.read()
+        self.state["connected_to"] = name
+        self.publish()
+
 
 def get_json_text(url, timeout=4):
     with urllib.request.urlopen(url, timeout=timeout) as f:

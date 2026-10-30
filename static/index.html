@@ -245,9 +245,9 @@ function renderSources(d) {
     }).join("");
 }
 
-function magewellSourcePicker(d, v, cur) {
+function sourcePicker(d, v, cur, seen) {
   // what the decoder itself can see, plus every live non-router source we know of
-  const names = new Set(((v.extra || {})["get-ndi-sources"]?.sources || []).map(x => x["ndi-name"]));
+  const names = new Set(seen);
   d.sources.filter(s => s.live && !s.router).forEach(s => names.add(s.name));
   if (cur) names.add(cur);
   const live = new Set(d.sources.filter(s => s.live).map(s => s.name));
@@ -264,7 +264,7 @@ document.addEventListener("change", async e => {
   const dev = sel.dataset.dev;
   pendingSource[dev] = true; delete sourceError[dev]; sel.blur();
   try {
-    const r = await fetch("/api/magewell/source", {method: "POST", headers: {"Content-Type": "application/json"},
+    const r = await fetch("/api/source", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({device: dev, name: sel.value})});
     const j = await r.json();
     if (!j.ok) sourceError[dev] = j.error || "switch failed";
@@ -288,7 +288,7 @@ function renderDevices(d) {
       ["Transport", esc((v.transport?.txpm || "") + (v.transport?.txpm === "Multicast" ? ` ${v.transport.txnetprefix}` : ""))],
       ["NDI audio", esc(ENUM(v.encode.NDIAudio))], ["Tally", esc(ENUM(v.encode.TallyMode))], ["Screensaver", esc(ENUM(v.encode.ScreenSaverMode))]);
     if (v.decode) { const st = v.decode_status || {};
-      rows.push(["Source", `<span class="mono">${esc(v.connected_to || "—")}</span>`],
+      rows.push(["Source", sourcePicker(d, v, v.connected_to, Object.keys(v.list || {}).filter(n => n !== "None"))],
         ["Receiving", v.no_video ? chip("no video", "warn") : esc(`${st.vid_res} @ ${st.vid_fr}`)],
         ["Output", esc(`${v.decode.VidOutSize} (${ENUM(v.decode.VidOutMode)}) · audio ${v.decode.AudioOutput}`)],
         ["Screensaver", esc(ENUM(v.decode.ScreenSaverMode))]); }
@@ -301,7 +301,7 @@ function renderDevices(d) {
       rows = [["Address", `<span class="mono">${esc(v.host)}</span> ${chip(eth.state || "")}`],
         ["Model", esc(`Magewell Pro Convert ${dv.model || ""}`)],
         ["Firmware", esc(dv["fw-version"]) + (dv["up-to-date"] === false ? " " + chip("update available", "info") : "")],
-        ["Source", magewellSourcePicker(d, v, n.name)],
+        ["Source", sourcePicker(d, v, n.name, ((v.extra || {})["get-ndi-sources"]?.sources || []).map(x => x["ndi-name"]))],
         ["Receiving", v.no_video ? chip("no video", "warn") : esc(`${n["video-width"]}x${n["video-height"]} ${n["video-scan"]} ${n["video-field-rate"]} · ${sig.codec || ""} ${sig.sampling || ""} ${sig["color-format"] || ""}`)],
         ["Audio", esc(n["audio-num-channels"] ? `${n["audio-num-channels"]} ch @ ${n["audio-sample-rate"] / 1000} kHz` : "none")],
         ["Dropped frames", esc(`${(n["video-drop-frames"] || 0) + (n["audio-drop-frames"] || 0)} total, ${v.drops_recent || 0} in 5 min`)],
