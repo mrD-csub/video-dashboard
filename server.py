@@ -299,8 +299,9 @@ def build_snapshot(cfg):
             expected = f"{host.upper()} ({stream})"
             own = [n for n in (dev.get("list") or {}) if split_ndi(n)[0].upper() == host.upper()]
             dev["ndi_name"] = expected
-            if own and expected not in own:
-                dev["ndi_name"] = own[0]
+            # the device's own list goes stale, so it only overrides the configured name when that isn't live
+            if expected not in live_names and own and expected not in own:
+                dev["ndi_name"] = next((n for n in own if n in live_names), own[0])
                 alert("warn", name, f"configured stream \"{stream}\" is published as \"{split_ndi(own[0])[1]}\"; "
                       "receivers saved to the old name won't find it", f"dev-{name}-rename")
             dev["sending"] = dev["ndi_name"] in live_names
