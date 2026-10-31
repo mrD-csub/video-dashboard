@@ -117,7 +117,11 @@ class BirdDog(Poller):
         else:
             s["decode"] = get_json(b + "/decodesetup") or {}
             s["decode_status"] = get_json(b + "/decodestatus") or {}
-            s["connected_to"] = (get_json(b + "/connectTo") or {}).get("sourceName")
+            try:
+                s["connected_to"] = (get_json(b + "/connectTo") or {}).get("sourceName")
+                s.pop("connect_error", None)
+            except urllib.error.HTTPError as e:  # PLAY Pro's /connectTo can 500 while decode itself is fine
+                s["connect_error"] = f"/connectTo answered {e.code}"
             s.pop("encode", None)
         if now - self.last_slow >= self.SLOW_EVERY or "about" not in s:
             s["about"] = get_json(b + "/about") or {}
