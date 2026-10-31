@@ -376,6 +376,10 @@ def build_snapshot(cfg):
                 if (p.get("crc_recent") or 0) > 0:
                     alert("warn", who, f"{p['crc_recent']} CRC errors in the last 5 min on {where} (cable?)", f"host-{ip}-crc")
 
+    if d.get("mdns_error"):
+        alert("crit", "Dashboard", f"can't reach VLAN {cfg['vlan']} from {cfg['iface_ip']}: {d['mdns_error']} "
+              "(is the VLAN interface up with that address?)", "self-novlan")
+
     # ---- the VLAN on the switches ----
     if cfg.get("audio_dashboard") and not d.get("vlan_ok"):
         alert("info", "Switches", f"no switch data: AES67 dashboard not reachable ({d.get('vlan_error')})", "sw-none")

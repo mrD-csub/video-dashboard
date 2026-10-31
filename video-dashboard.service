@@ -1,0 +1,16 @@
+[Unit]
+Description=Video / NDI dashboard (VLAN 10)
+After=network-online.target aes67-dashboard.service
+Wants=network-online.target
+
+[Service]
+User=tonic
+WorkingDirectory=/home/tonic/video-dashboard
+ExecStart=/usr/bin/python3 -u /home/tonic/video-dashboard/server.py
+# This box is the PTP grandmaster: keep the dashboard's polling behind ptp4l and phc2sys
+Nice=10
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
