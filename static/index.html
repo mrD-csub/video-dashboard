@@ -85,6 +85,36 @@
   .tab { display: none; } .tab.active { display: block; }
   select.srcpick { max-width: 100%; padding: 2px 4px; border-radius: 5px; border: 1px solid var(--border);
     background: var(--panel-2); color: var(--text); }
+  .histbar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 14px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+  .seg button { border: 0; background: var(--panel); color: var(--muted); padding: 5px 12px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button.on { background: var(--panel-2); color: var(--text); font-weight: 600; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 12px; height: 10px; border-radius: 3px; display: inline-block; }
+  .sw.ok, .tl i.ok { background: var(--ok); } .sw.warn, .tl i.warn { background: var(--warn); }
+  .sw.crit, .tl i.down { background: var(--crit); }
+  .sw.gap, .tl { background: repeating-linear-gradient(135deg, var(--panel-2) 0 4px, transparent 4px 8px); border: 1px solid var(--border); }
+  .tl { position: relative; height: 18px; border-radius: 4px; overflow: hidden; min-width: 160px; }
+  .tl i { position: absolute; top: 0; bottom: 0; box-shadow: 1px 0 0 var(--panel); }
+  .axis { position: relative; height: 16px; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .axis span:first-child { transform: none; } .axis span:last-child { transform: translateX(-100%); }
+  .rx { margin-bottom: 12px; }
+  .rx .stats { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 8px 0 10px; font-size: 12.5px; color: var(--muted); }
+  .rx .stats b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+  .spark { display: block; width: 100%; height: 64px; margin-top: 8px; overflow: visible; }
+  .spark .grid { stroke: var(--border); stroke-width: 1; }
+  .spark .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+  .spark .drop { stroke: var(--warn); stroke-width: 2; }
+  .spark .cross { stroke: var(--faint); stroke-width: 1; }
+  .spark text { fill: var(--faint); font-size: 10.5px; }
+  .sparklbl { font-size: 11.5px; color: var(--muted); margin-top: 8px; }
+  #histsrc td.tlc { width: 55%; min-width: 220px; }
+  .tip { position: fixed; z-index: 10; pointer-events: none; background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 7px 9px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.18); max-width: 360px; }
+  .tip .muted { font-size: 11.5px; }
   .note { font-size: 12.5px; color: var(--muted); margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
   .sitenav { display: flex; gap: 4px; font-size: 12.5px; }
   .sitenav a { color: var(--muted); text-decoration: none; padding: 3px 9px; border-radius: 6px; border: 1px solid transparent; }
@@ -121,6 +151,7 @@
     <a href="#sources" data-tab="sources">NDI Sources <span class="chip" id="srccount"></span></a>
     <a href="#devices" data-tab="devices">Devices</a>
     <a href="#network" data-tab="network">Network</a>
+    <a href="#history" data-tab="history">History</a>
     <a href="#events" data-tab="events">Events</a>
   </nav>
 
@@ -142,6 +173,21 @@
       <div class="note" id="hostnote"></div></section>
     <section><h2>Switches</h2><div class="grid" id="swcards"></div></section>
   </div>
+
+  <div class="tab" id="tab-history">
+    <div class="histbar">
+      <div class="seg" id="histwin" role="group" aria-label="Time window">
+        <button data-h="1">1 h</button><button data-h="6">6 h</button><button data-h="24">24 h</button><button data-h="168">7 d</button>
+      </div>
+      <div class="legend"><span><i class="sw ok"></i>OK</span><span><i class="sw warn"></i>No video</span>
+        <span><i class="sw crit"></i>Offline</span><span><i class="sw gap"></i>No data</span></div>
+    </div>
+    <section><h2>Receivers</h2><div id="histrx"></div></section>
+    <section class="card scroll-x"><h2>NDI sources</h2><table id="histsrc"></table>
+      <div class="note">Sampled every 10 s and kept for 7 days. "No data" means the dashboard wasn't running. A source is tracked
+        from the first time it's seen live.</div></section>
+  </div>
+  <div id="tip" class="tip" hidden></div>
 
   <div class="tab" id="tab-events">
     <section class="card"><div class="events"><table id="evtable"></table></div></section>
@@ -365,6 +411,104 @@ function renderPills(d) {
     `<span class="pill">Devices <b>${online}/${d.devices.length}</b></span>`,
     `<span class="pill">Hosts <b>${d.hosts.length}</b></span>`].join("");
 }
+
+// ---- history ----
+let histHours = 24; try { histHours = +localStorage.getItem("histHours") || 24; } catch (e) {}
+let hist = null;
+const STATE_TXT = {ok: "OK", warn: "No video", down: "Offline"};
+const dur = s => s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86400).toFixed(1)} d`;
+const hhmm = t => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+const tickLbl = t => histHours > 24 ? new Date(t * 1000).toLocaleDateString([], {weekday: "short", day: "numeric"}) + " " + hhmm(t) : hhmm(t);
+
+function timeline(h, runs) {
+  const span = h.now - h.start, pct = t => Math.max(0, Math.min(100, (t - h.start) / span * 100));
+  return `<div class="tl">${runs.map(r => {
+    const l = pct(r[0]), w = Math.max(pct(r[1]) - l, 0.25);
+    return `<i class="${r[2]}" style="left:${l}%;width:${w}%" data-tip="${esc(JSON.stringify(r))}"></i>`;
+  }).join("")}</div>`;
+}
+function axis(h) {
+  const n = 5, out = [];
+  for (let i = 0; i <= n; i++) out.push(`<span style="left:${i / n * 100}%">${i === n ? "now" : tickLbl(h.start + (h.now - h.start) * i / n)}</span>`);
+  return `<div class="axis">${out.join("")}</div>`;
+}
+function spark(h, it) {
+  const pts = (it.metrics || []).filter(p => p[1] != null);
+  const drops = (it.metrics || []).filter(p => p[2] > 0);
+  if (!pts.length && !drops.length) return `<div class="sparklbl">No bitrate samples in this window</div>`;
+  const W = 1000, H = 64, top = 6, bot = 52, span = h.now - h.start;
+  const max = Math.max(1, ...pts.map(p => p[1])) * 1.1;
+  const x = t => (t - h.start) / span * W, y = v => bot - v / max * (bot - top);
+  let d = "", prev = null;  // break the line across gaps of more than 3 buckets
+  const stepS = it.metrics.length > 1 ? it.metrics[1][0] - it.metrics[0][0] : 60;
+  for (const p of pts) { d += (prev && p[0] - prev[0] <= stepS * 3 ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1); prev = p; }
+  return `<div class="sparklbl">Bitrate (Mb/s)${pts.length ? ` · peak ${Math.max(...pts.map(p => p[1]))}, dashed line ${+(max / 1.1 / 2).toFixed(1)}` : ""}${drops.length ? ` · <span style="color:var(--warn)">▮</span> dropped frames` : ""}</div>
+    <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" data-id="${esc(it.id)}">
+      <line class="grid" x1="0" x2="${W}" y1="${bot}" y2="${bot}" vector-effect="non-scaling-stroke"/>
+      <line class="grid" x1="0" x2="${W}" y1="${y(max / 1.1 / 2)}" y2="${y(max / 1.1 / 2)}" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
+      ${drops.map(p => `<line class="drop" x1="${x(p[0])}" x2="${x(p[0])}" y1="${bot}" y2="${bot - 10}" vector-effect="non-scaling-stroke"/>`).join("")}
+      <path class="line" d="${d}" vector-effect="non-scaling-stroke"/>
+      <line class="cross" x1="0" x2="0" y1="${top}" y2="${bot}" vector-effect="non-scaling-stroke" visibility="hidden"/>
+    </svg>`;
+}
+function pctTxt(u) { return u == null ? "—" : (u >= 0.9995 ? "100" : (u * 100).toFixed(u > 0.99 ? 2 : 1)) + "%"; }
+function stateChip(it) {
+  const c = it.current; if (!c) return chip("no data");
+  return chip(STATE_TXT[c[2]] || c[2], c[2] === "ok" ? "ok" : c[2] === "warn" ? "warn" : "crit");
+}
+
+function renderHistory() {
+  const h = hist; if (!h) return;
+  document.querySelectorAll("#histwin button").forEach(b => b.classList.toggle("on", +b.dataset.h === histHours));
+  const rx = h.series.filter(s => s.kind === "receiver"), src = h.series.filter(s => s.kind === "source");
+  $("histrx").innerHTML = rx.map(it => `<div class="card rx"><div class="card-head"><span class="name">${esc(it.name)}</span>${stateChip(it)}
+      <span class="muted small mono" style="margin-left:auto">${esc(it.current ? it.current[3] : "")}</span></div>
+    <div class="stats"><span>Uptime <b>${pctTxt(it.uptime)}</b></span><span>Interruptions <b>${it.interruptions}</b></span>
+      <span>Longest outage <b>${it.longest_outage ? dur(it.longest_outage) : "—"}</b></span><span>Dropped frames <b>${it.drops ?? 0}</b></span>
+      ${it.covered < (h.now - h.start) * 0.98 ? `<span>Recorded <b>${dur(it.covered)}</b> of ${dur(h.now - h.start)}</span>` : ""}</div>
+    ${timeline(h, it.runs)}${axis(h)}${spark(h, it)}</div>`).join("") || `<div class="empty">No receiver history yet</div>`;
+  $("histsrc").innerHTML = `<tr><th>Source</th><th>Now</th><th>Uptime</th><th>Drop-outs</th><th>Timeline</th></tr>` + (src.map(it =>
+    `<tr><td class="mono">${esc(it.name)}</td><td>${stateChip(it)}</td><td>${pctTxt(it.uptime)}</td><td>${it.interruptions}</td>
+      <td class="tlc">${timeline(h, it.runs)}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">No sources yet</td></tr>`) +
+    (src.length ? `<tr><td colspan="4"></td><td class="tlc">${axis(h)}</td></tr>` : "");
+}
+async function loadHistory() {
+  try { hist = await (await fetch(`/api/history?hours=${histHours}`, {cache: "no-store"})).json(); renderHistory(); } catch (e) {}
+}
+$("histwin").onclick = e => { const b = e.target.closest("button"); if (!b) return;
+  histHours = +b.dataset.h; try { localStorage.setItem("histHours", histHours); } catch (er) {} loadHistory(); };
+setInterval(() => { if ($("tab-history").classList.contains("active")) loadHistory(); }, 15000);
+addEventListener("hashchange", () => { if (location.hash === "#history") loadHistory(); });
+$("tabs").addEventListener("click", e => { if (e.target.closest("a")?.dataset.tab === "history") loadHistory(); });
+if (location.hash === "#history") loadHistory();
+
+// tooltips for timeline runs and the bitrate crosshair
+const tip = $("tip");
+function showTip(html, ev) {
+  tip.innerHTML = html; tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  tip.style.left = Math.min(ev.clientX + 12, innerWidth - r.width - 8) + "px";
+  tip.style.top = (ev.clientY + 14 + r.height > innerHeight ? ev.clientY - r.height - 10 : ev.clientY + 14) + "px";
+}
+$("tab-history").addEventListener("mousemove", ev => {
+  const seg = ev.target.closest(".tl i");
+  if (seg) { const r = JSON.parse(seg.dataset.tip);
+    return showTip(`<b>${esc(STATE_TXT[r[2]] || r[2])}</b> · ${esc(dur(r[1] - r[0]))}<br><span class="mono">${esc(r[3])}</span><br>
+      <span class="muted">${esc(clock(r[0]))} → ${esc(clock(r[1]))}</span>`, ev); }
+  const svg = ev.target.closest("svg.spark");
+  document.querySelectorAll("svg.spark .cross").forEach(c => { if (!svg || c.parentNode !== svg) c.setAttribute("visibility", "hidden"); });
+  if (svg && hist) {
+    const it = hist.series.find(s => s.id === svg.dataset.id); const box = svg.getBoundingClientRect();
+    const t = hist.start + (ev.clientX - box.left) / box.width * (hist.now - hist.start);
+    const p = (it.metrics || []).reduce((a, b) => Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a, it.metrics[0]);
+    if (p) { const c = svg.querySelector(".cross"), xx = (p[0] - hist.start) / (hist.now - hist.start) * 1000;
+      c.setAttribute("x1", xx); c.setAttribute("x2", xx); c.setAttribute("visibility", "visible");
+      return showTip(`<b>${esc(clock(p[0]))}</b><br>Bitrate ${p[1] == null ? "—" : p[1] + " Mb/s"}<br>Frame rate ${p[3] ?? "—"}` +
+        (p[4] != null ? `<br>Jitter ${p[4]}` : "") + `<br>Dropped frames ${p[2]}`, ev); }
+  }
+  tip.hidden = true;
+});
+$("tab-history").addEventListener("mouseleave", () => { tip.hidden = true; });
 
 let lastOk = 0;
 async function tick() {

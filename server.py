@@ -13,16 +13,19 @@ import socket
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 from collections import deque
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import devices
+import history
 import mdns
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
 STATE = os.path.join(HERE, "state.json")
+HISTORY = os.path.join(HERE, "history.json")
 
 DEFAULTS = {
     "listen": "0.0.0.0", "port": 8091, "vlan": 10, "vlan_name": "Video / NDI",
@@ -443,15 +446,23 @@ class Evaluator(threading.Thread):
 
     def run(self):
         global snapshot
-        last_save = 0
+        last_save = last_sample = last_hist_save = 0
+        started = time.time()
         while True:
             try:
                 snap = build_snapshot(self.cfg)
                 with lock:
                     snapshot = snap
+                # wait for discovery to settle after a start, or every source would record a drop-out
+                if time.time() - started > self.cfg["gone_after"] and time.time() - last_sample >= history.SAMPLE_EVERY:
+                    history.record(snap)
+                    last_sample = time.time()
                 if time.time() - last_save > 30:
                     save_state()
                     last_save = time.time()
+                if time.time() - last_hist_save > 60:
+                    history.save(HISTORY)
+                    last_hist_save = time.time()
             except Exception as e:
                 print("evaluate failed:", repr(e), file=sys.stderr, flush=True)
             time.sleep(2)
@@ -470,6 +481,19 @@ def make_handler():
             super().end_headers()
 
         def do_GET(self):
+            if self.path.split("?")[0] == "/api/history":
+                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                try:
+                    hours = min(168.0, max(0.25, float(qs.get("hours", ["24"])[0])))
+                except ValueError:
+                    hours = 24.0
+                body = json.dumps(history.query(hours)).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if self.path.split("?")[0] == "/api/video":
                 with lock:
                     snap = snapshot
@@ -513,6 +537,7 @@ def make_handler():
 def main():
     cfg = load_config()
     load_state()
+    history.load(HISTORY)
     for dev in cfg["devices"]:
         add_poller(dict(dev, source="config"))
     Discovery(cfg).start()
@@ -520,6 +545,7 @@ def main():
     import atexit
     import signal
     atexit.register(save_state)
+    atexit.register(history.save, HISTORY)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     srv = ThreadingHTTPServer((cfg["listen"], cfg["port"]), make_handler())
     print(f"Video dashboard on http://{cfg['listen']}:{cfg['port']} (VLAN {cfg['vlan']}, {cfg['subnet']})", flush=True)

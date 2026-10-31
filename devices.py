@@ -100,6 +100,7 @@ class Poller(threading.Thread):
 
 class BirdDog(Poller):
     KIND = "birddog"
+    bad_reads = 0  # decode reads in a row that came back empty
 
     def base(self):
         return f"http://{self.dev['host']}:{self.dev.get('port', 8080)}"
@@ -116,12 +117,20 @@ class BirdDog(Poller):
             s.pop("connected_to", None)
         else:
             s["decode"] = get_json(b + "/decodesetup") or {}
-            s["decode_status"] = get_json(b + "/decodestatus") or {}
+            # it also answers {"error": "File operation failed"} or an empty body now and then while decoding
+            # fine, so keep the last good reading until three reads in a row come back empty
+            st = get_json(b + "/decodestatus") or {}
+            if st.get("vid_res") or self.bad_reads >= 2 or "decode_status" not in s:
+                s["decode_status"] = st
             try:
-                s["connected_to"] = (get_json(b + "/connectTo") or {}).get("sourceName")
+                src = (get_json(b + "/connectTo") or {}).get("sourceName")
                 s.pop("connect_error", None)
+                if src or self.bad_reads >= 2 or "connected_to" not in s:
+                    s["connected_to"] = src
             except urllib.error.HTTPError as e:  # PLAY Pro's /connectTo can 500 while decode itself is fine
                 s["connect_error"] = f"/connectTo answered {e.code}"
+                src = s.get("connected_to")
+            self.bad_reads = 0 if st.get("vid_res") and src else self.bad_reads + 1
             s.pop("encode", None)
         if now - self.last_slow >= self.SLOW_EVERY or "about" not in s:
             s["about"] = get_json(b + "/about") or {}
